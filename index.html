@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>따라 그리기 AR</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
+<style>
+:root{--acc:#ffcc33;--ink:#fff;--panel:rgba(18,18,24,.82)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.4 "Jua",system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;border:0;background:rgba(255,255,255,.12);border-radius:14px;min-height:44px;padding:0 12px;cursor:pointer}
+button.on{background:var(--acc);color:#222}
+button:focus-visible{outline:3px solid var(--acc)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+#stage{position:fixed;inset:0;overflow:hidden}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#222}
+#ov{position:absolute;left:50%;top:42%;width:70vmin;max-width:none;transform-origin:center;pointer-events:none;will-change:transform,opacity}
+
+#top{position:fixed;top:0;left:0;right:0;display:flex;gap:8px;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 10px) 12px 10px}
+#top .grp{display:flex;gap:8px}
+#top button{background:var(--panel);backdrop-filter:blur(8px)}
+#top button.on{background:var(--acc);color:#222}
+#hint{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 66px);transform:translateX(-50%);background:var(--panel);padding:6px 14px;border-radius:99px;font-size:14px;white-space:nowrap;transition:opacity .4s}
+
+#panel{position:fixed;left:0;right:0;bottom:0;background:var(--panel);backdrop-filter:blur(10px);padding:10px 12px calc(env(safe-area-inset-bottom) + 12px);border-radius:22px 22px 0 0}
+#tpl{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px;scrollbar-width:none}
+#tpl::-webkit-scrollbar{display:none}
+#tpl button{flex:none;width:72px;height:84px;padding:6px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:13px;background:#fff;color:#333;scroll-snap-align:start;border:3px solid transparent}
+#tpl button.on{border-color:var(--acc);background:#fff8de}
+#tpl img{width:48px;height:48px}
+#tpl .add{background:rgba(255,255,255,.14);color:#fff;font-size:13px}
+#tpl .add b{font-size:28px;line-height:1}
+.row{display:flex;gap:8px;align-items:center;margin-top:8px}
+.row label{font-size:14px;white-space:nowrap}
+input[type=range]{flex:1;accent-color:var(--acc);height:44px}
+.row button{flex:1;font-size:15px;padding:0 6px}
+.dot{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;margin-right:4px;border:2px solid #fff}
+
+#start{position:fixed;inset:0;background:#ffcc33;color:#222;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;z-index:5}
+#start h1{font-size:44px;line-height:1.05;margin:0}
+#start p{margin:0;max-width:22em;font-size:17px}
+#start .art{width:min(62vw,260px)}
+#go{background:#222;color:#fff;font-size:22px;padding:0 32px;min-height:60px;border-radius:30px}
+#start ol{text-align:left;margin:4px 0 0;padding-left:1.3em;max-width:22em;font-size:15px}
+#err{color:#a40000;font-size:15px;max-width:22em}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="cam" playsinline muted autoplay></video>
+  <img id="ov" alt="">
+</div>
+
+<div id="top">
+  <div class="grp"><button id="lock">🔓 움직이기</button></div>
+  <div class="grp"><button id="blink">깜빡</button><button id="reset">원위치</button></div>
+</div>
+<div id="hint">한 손가락: 이동 · 두 손가락: 크기·회전</div>
+
+<div id="panel">
+  <div id="tpl"></div>
+  <div class="row">
+    <label for="op">진하기</label>
+    <input id="op" type="range" min="10" max="100" value="55">
+  </div>
+  <div class="row">
+    <button id="color"><span class="dot" id="cdot"></span>선 색</button>
+    <button id="edge">선만 따기</button>
+    <button id="flip">좌우 반전</button>
+  </div>
+</div>
+<input id="file" type="file" accept="image/*">
+
+<div id="start">
+  <svg class="art" viewBox="0 0 260 180" fill="none" stroke="#222" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="70" y="14" width="120" height="152" rx="20" fill="#fff"/>
+    <g stroke="#e8452c" stroke-width="5"><path d="M92 106v-10l14-3 10-12h24l10 12 10 3v10z"/><circle cx="108" cy="108" r="7" fill="#fff"/><circle cx="152" cy="108" r="7" fill="#fff"/></g>
+    <path d="M14 150q40-30 70-6M246 150q-40-30-70-6" stroke-dasharray="2 12"/>
+  </svg>
+  <h1>따라 그리기 AR</h1>
+  <p>카메라로 스케치북을 비추면 밑그림이 겹쳐 보여요. 화면 속 선을 따라 그리면 끝!</p>
+  <ol>
+    <li>휴대폰을 컵이나 책 더미 위에 올려 스케치북 위 20~30cm에 고정해요.</li>
+    <li>밑그림을 고르고 손가락으로 위치·크기를 맞춘 뒤 <b>잠금</b>.</li>
+    <li>화면을 보면서 펜으로 선을 따라가요.</li>
+  </ol>
+  <button id="go">카메라 켜기</button>
+  <div id="err"></div>
+</div>
+
+<script>
+{
+const S='stroke="#000" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none"';
+const svg=b=>`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><g ${S}>${b}</g></svg>`;
+const T=[
+ ['자동차',`<path d="M22 128v-22q0-10 10-12l28-6 22-24q6-6 16-6h36q10 0 16 8l18 22 16 4q10 2 10 12v24z"/><path d="M84 86l14-16h22v16zM132 86V70h12l14 16z"/><circle cx="60" cy="132" r="16"/><circle cx="148" cy="132" r="16"/>`],
+ ['버스',`<rect x="18" y="52" width="164" height="86" rx="14"/><rect x="32" y="66" width="26" height="26" rx="4"/><rect x="68" y="66" width="26" height="26" rx="4"/><rect x="104" y="66" width="26" height="26" rx="4"/><path d="M144 66h24v54h-24z"/><circle cx="54" cy="142" r="15"/><circle cx="146" cy="142" r="15"/>`],
+ ['기차',`<path d="M20 140V86h70V52h70v88z"/><rect x="104" y="66" width="42" height="30" rx="4"/><path d="M36 86V58h26v28"/><path d="M30 58h38"/><circle cx="52" cy="150" r="14"/><circle cx="104" cy="150" r="14"/><circle cx="144" cy="150" r="14"/><path d="M160 130h22"/>`],
+ ['강아지',`<circle cx="100" cy="108" r="56"/><path d="M58 72q-30-20-34 10t18 52q8-24 16-62zM142 72q30-20 34 10t-18 52q-8-24-16-62z"/><circle cx="80" cy="100" r="5" fill="#000"/><circle cx="120" cy="100" r="5" fill="#000"/><ellipse cx="100" cy="122" rx="12" ry="8" fill="#000"/><path d="M100 130v10M86 142q14 10 28 0"/>`],
+ ['고양이',`<path d="M44 92L40 34l40 30q20-6 40 0l40-30-4 58q14 22 6 44-14 34-62 34t-62-34q-8-22 6-44z"/><circle cx="78" cy="110" r="6" fill="#000"/><circle cx="122" cy="110" r="6" fill="#000"/><path d="M94 128h12l-6 8zM100 136q-6 10-16 6M100 136q6 10 16 6M30 122l36 6M30 142l36-6M170 122l-36 6M170 142l-36-6"/>`],
+ ['물고기',`<path d="M30 100q40-56 100-40 20 6 34 40-14 34-34 40-60 16-100-40z"/><path d="M164 100l26-30v60z"/><circle cx="66" cy="92" r="7" fill="#000"/><path d="M96 70q10 30 0 60M110 104q14-4 22 6"/>`],
+ ['사과',`<path d="M100 66q-24-16-50 0-26 22-14 66 14 46 44 48 12 0 20-6 8 6 20 6 30-2 44-48 12-44-14-66-26-16-50 0z"/><path d="M100 66q0-22 8-36"/><path d="M110 46q16-22 40-14-12 26-40 14z"/>`],
+ ['집',`<path d="M30 96l70-62 70 62"/><path d="M46 84v90h108V84"/><path d="M86 174v-46h28v46"/><rect x="60" y="104" width="22" height="22" rx="2"/><rect x="120" y="104" width="22" height="22" rx="2"/>`],
+ ['해님',`<circle cx="100" cy="100" r="42"/><circle cx="86" cy="92" r="5" fill="#000"/><circle cx="114" cy="92" r="5" fill="#000"/><path d="M82 112q18 16 36 0"/><path d="M100 20v22M100 158v22M20 100h22M158 100h22M44 44l16 16M140 140l16 16M156 44l-16 16M60 140l-16 16"/>`],
+ ['비행기',`<path d="M24 100q0-12 14-12h112q30 0 36 12-6 12-36 12H38q-14 0-14-12z"/><path d="M86 88l20-48h18l-8 48M86 112l20 48h18l-8-48M38 88l-10-26h14l18 26"/><circle cx="150" cy="100" r="5"/><circle cx="130" cy="100" r="5"/>`],
+ ['거북이',`<path d="M40 128q4-70 64-70t64 70z"/><path d="M40 128h128M76 128l10-26h36l10 26M86 102l-8-20M122 102l8-20"/><path d="M168 118q8-22 22-14 6 14-12 22"/><circle cx="182" cy="110" r="2" fill="#000"/><path d="M58 128q-6 22 12 22 8-10 6-22M132 128q-6 22 12 22 8-10 6-22M40 124l-16 4"/>`],
+ ['무지개',`<path d="M20 150a80 80 0 0 1 160 0M40 150a60 60 0 0 1 120 0M60 150a40 40 0 0 1 80 0"/><path d="M8 152q6-20 26-14 14-14 28 0 18-4 18 14zM120 152q6-20 26-14 14-14 28 0 18-4 18 14z"/>`]
+];
+const COLORS=[['#ff3b30','빨강'],['#1e6bff','파랑'],['#000000','검정'],['#ffffff','흰색']];
+const $=id=>document.getElementById(id);
+const cam=$('cam'),ov=$('ov'),tpl=$('tpl'),op=$('op'),hint=$('hint');
+let st={x:0,y:0,s:1,r:0,f:1},locked=false,ci=0,cur=0,photo=null,edged=null,useEdge=true,blinkT=null;
+try{const p=JSON.parse(localStorage.getItem('traceAR')||'{}');if(p.op)op.value=p.op;if(p.ci!=null)ci=p.ci}catch(e){}
+const save=()=>{try{localStorage.setItem('traceAR',JSON.stringify({op:op.value,ci}))}catch(e){}};
+
+const url=s=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s);
+tpl.innerHTML=`<button class="add" id="addp"><b>+</b>내 사진</button>`+T.map((t,i)=>`<button data-i="${i}"><img src="${url(svg(t[1]))}" alt="">${t[0]}</button>`).join('');
+
+function tint(src,color){ // recolor dark pixels of an image to a color, keep transparent bg
+  const c=document.createElement('canvas');c.width=src.width;c.height=src.height;
+  const x=c.getContext('2d');x.drawImage(src,0,0);x.globalCompositeOperation='source-in';x.fillStyle=color;x.fillRect(0,0,c.width,c.height);
+  return c.toDataURL();
+}
+function edges(img){ // Sobel outline -> transparent PNG canvas with black lines
+  const M=900,k=Math.min(1,M/Math.max(img.naturalWidth,img.naturalHeight));
+  const w=Math.round(img.naturalWidth*k),h=Math.round(img.naturalHeight*k);
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');
+  x.filter='blur(1.5px)';x.drawImage(img,0,0,w,h);x.filter='none';
+  const d=x.getImageData(0,0,w,h),p=d.data,g=new Float32Array(w*h);
+  const m=new Float32Array(w*h);let mx=1;
+  for(let ch=0;ch<3;ch++){for(let i=0;i<w*h;i++)g[i]=p[i*4+ch];
+    for(let yy=1;yy<h-1;yy++)for(let xx=1;xx<w-1;xx++){const i=yy*w+xx;
+      const gx=-g[i-w-1]-2*g[i-1]-g[i+w-1]+g[i-w+1]+2*g[i+1]+g[i+w+1];
+      const gy=-g[i-w-1]-2*g[i-w]-g[i-w+1]+g[i+w-1]+2*g[i+w]+g[i+w+1];
+      const v=Math.hypot(gx,gy);if(v>m[i])m[i]=v;if(v>mx)mx=v}}
+  const th=mx*.15;
+  for(let i=0;i<w*h;i++){const a=m[i]>th?255:0;p[i*4]=p[i*4+1]=p[i*4+2]=0;p[i*4+3]=a}
+  x.putImageData(d,0,0);return c;
+}
+function render(){
+  const color=COLORS[ci][0];$('cdot').style.background=color;
+  const done=s=>{ov.src=s};
+  if(cur>=0){const s=svg(T[cur][1]).replace(/#000/g,color);done(url(s));ov.style.width='70vmin'}
+  else if(photo){
+    if(useEdge){if(!edged)edged=edges(photo);done(tint(edged,color))}
+    else done(photo.src);
+    ov.style.width='80vmin';
+  }
+  $('edge').classList.toggle('on',cur<0&&useEdge);$('edge').disabled=cur>=0;$('edge').style.opacity=cur>=0?.4:1;
+  [...tpl.children].forEach(b=>b.classList.toggle('on',b.dataset.i==cur));
+  apply();
+}
+function apply(){
+  ov.style.transform=`translate(-50%,-50%) translate(${st.x}px,${st.y}px) rotate(${st.r}rad) scale(${st.s*st.f},${st.s})`;
+  ov.style.opacity=op.value/100;
+}
+tpl.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.id==='addp'){$('file').click();return}
+  cur=+b.dataset.i;render()});
+$('file').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;
+  const im=new Image();im.onload=()=>{photo=im;edged=null;cur=-1;useEdge=true;st={x:0,y:0,s:1,r:0,f:1};render()};
+  im.src=URL.createObjectURL(f);e.target.value=''});
+op.addEventListener('input',()=>{apply();save()});
+$('color').onclick=()=>{ci=(ci+1)%COLORS.length;$('color').lastChild.textContent=COLORS[ci][1];render();save()};
+$('edge').onclick=()=>{if(cur<0){useEdge=!useEdge;render()}};
+$('flip').onclick=()=>{st.f*=-1;$('flip').classList.toggle('on',st.f<0);apply()};
+$('reset').onclick=()=>{st={x:0,y:0,s:1,r:0,f:1};$('flip').classList.remove('on');apply()};
+$('lock').onclick=()=>{locked=!locked;$('lock').textContent=locked?'🔒 잠금':'🔓 움직이기';$('lock').classList.toggle('on',locked);
+  hint.textContent=locked?'잠금 중 — 밑그림이 고정됐어요':'한 손가락: 이동 · 두 손가락: 크기·회전';hint.style.opacity=1;clearTimeout(hint.t);hint.t=setTimeout(()=>hint.style.opacity=0,2500)};
+$('blink').onclick=()=>{ // toggle overlay on/off every 0.7s to check progress
+  if(blinkT){clearInterval(blinkT);blinkT=null;ov.style.visibility='';$('blink').classList.remove('on');return}
+  $('blink').classList.add('on');blinkT=setInterval(()=>{ov.style.visibility=ov.style.visibility?'':'hidden'},700)};
+
+// gestures on stage
+const pts=new Map();let g0=null;
+const stage=$('stage');
+function snap(){const a=[...pts.values()];
+  if(a.length===1)g0={x:a[0].x,y:a[0].y,st:{...st}};
+  else if(a.length>=2){const[p,q]=a;g0={d:Math.hypot(q.x-p.x,q.y-p.y),a:Math.atan2(q.y-p.y,q.x-p.x),cx:(p.x+q.x)/2,cy:(p.y+q.y)/2,st:{...st}}}}
+stage.addEventListener('pointerdown',e=>{if(locked)return;stage.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});snap()});
+stage.addEventListener('pointermove',e=>{if(locked||!pts.has(e.pointerId)||!g0)return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  const a=[...pts.values()];
+  if(a.length===1&&g0.x!=null){st.x=g0.st.x+a[0].x-g0.x;st.y=g0.st.y+a[0].y-g0.y}
+  else if(a.length>=2&&g0.d){const[p,q]=a;const d=Math.hypot(q.x-p.x,q.y-p.y),an=Math.atan2(q.y-p.y,q.x-p.x);
+    st.s=Math.max(.1,Math.min(8,g0.st.s*d/g0.d));st.r=g0.st.r+an-g0.a;
+    st.x=g0.st.x+(p.x+q.x)/2-g0.cx;st.y=g0.st.y+(p.y+q.y)/2-g0.cy}
+  apply()});
+const up=e=>{pts.delete(e.pointerId);snap()};
+stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);
+stage.addEventListener('wheel',e=>{if(locked)return;e.preventDefault();st.s=Math.max(.1,Math.min(8,st.s*(e.deltaY<0?1.08:.93)));apply()},{passive:false});
+
+// camera + keep screen on
+let wl=null;
+async function wake(){try{wl=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&cam.srcObject)wake()});
+$('go').onclick=async()=>{
+  $('err').textContent='';
+  try{
+    if(!navigator.mediaDevices?.getUserMedia)throw new Error('nosupport');
+    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    cam.srcObject=s;await cam.play().catch(()=>{});
+    $('start').style.display='none';wake();
+    setTimeout(()=>hint.style.opacity=0,3500);
+  }catch(e){
+    $('err').textContent=e.message==='nosupport'
+      ?'이 브라우저에서는 카메라를 쓸 수 없어요. https 주소로 열었는지, 사파리·크롬인지 확인해 주세요.'
+      :'카메라 권한이 거부됐어요. 주소창 옆 설정에서 카메라를 허용한 뒤 다시 눌러 주세요.';
+  }
+};
+render();
+}
+</script>
+</body>
+</html>
